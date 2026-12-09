@@ -73,8 +73,10 @@ Tests, docs and changelogs are part of the change but rarely its subject. Fold t
 This is the judgment the skill exists for. A good diagram here is one the reviewer could have sketched after understanding the change.
 
 - **Name nodes by role.** `RetryPolicy`, not `retry.ts`, unless the file is the concept. Put the path in `sub` or `ref`.
+- **Use the reader's names, and say what kind of thing each node is.** If the user or the team already has names for the parts, each of those parts appears under that name. When a lens mixes kinds (a library, a stored table, a running service), put the kind in `sub` (`library`, `table`, `service`) and the path in `ref`: boxes that look alike read as the same kind of thing.
 - **Aim for 5 to 15 nodes per lens.** Past about 20, fold related parts into one node (`payments/ (6 files)`) or make the lens a walkthrough. A diagram that shows everything explains nothing.
 - **Include unchanged neighbors only when they give the change meaning**: the direct callers of something modified, the thing a new part plugs into. One hop is usually enough. Do not draw the rest of the system. A node with no arrows is fine when it has no real relation worth drawing.
+- **Draw siblings as siblings.** When several parts read the same source, fan them out from it. Put one behind another only when data really passes through it: a chain says the second depends on the first. When one route carries most of the work and another is a side path, say so on the edge label (`main path`, `side path: nightly`).
 - **Give every node, edge and row a status**: `added`, `modified`, `removed` or `unchanged`. Status follows behavior, not text: a surface whose code is untouched but which now behaves differently is `modified`, and so is something deprecated (say "deprecated, warns" in the row or note). A change that keeps the results and only changes the cost is `modified`, with "same result, cheaper" in the note. A rename is `modified` with a note saying what it was. Something moved to another place is a `removed` node and an `added` node joined by an `added` "moved to" edge; when several small things move together, make them rows of one node on each side.
 - **Give every changed node a `ref` and a `note`.** `ref` is `path:line` in the after-state (for removed parts, the line in the before-state). If a change lives in two places, put the main one in `ref` and the other in the note. `note` is one sentence on what changed and why it matters, in terms of behavior, not syntax. Unchanged nodes need neither.
 - **Show a changed value as a row**: `margin: 20px → 10px`, status `modified`. Rows work in any lens.
@@ -223,4 +225,5 @@ Edges point the way a reader follows: caller to callee, earlier step to later st
 - A reader who has not seen the diff can say what the change does after ten seconds with the first lens.
 - Gray context is there only to anchor the changed parts, never to show the system.
 - Every flag would make a careful reviewer say "yes, I should read that".
+- Every part the reader asked about is in the picture under the name they used.
 - Nothing in the picture is a guess presented as fact.
