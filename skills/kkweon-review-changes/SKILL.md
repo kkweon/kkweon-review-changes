@@ -1,6 +1,6 @@
 ---
 name: kkweon-review-changes
-description: Turn a code change into an abstract diagram for review - one self-contained HTML page showing what was added, modified and removed at the level of components, behavior flow, data model and API surface, with flags for where a human should look. Works on uncommitted work, a commit or range, a PR/CL, or a pasted diff, in any repo and any VCS, with no setup, index or repository map. Use whenever the user asks to review, understand, visualize, explain or summarize a change, diff, commit, branch, PR or CL as a diagram or picture, says things like "show me what changed", "what does this change do to the system", "review my changes", "diagram this diff", "변경사항 리뷰", "변경 다이어그램", or invokes /kkweon-review-changes. Run only when asked. Not a line-by-line bug hunt.
+description: Turn a code change into an abstract diagram for review - one self-contained HTML page showing what was added, modified and removed at the level of components, behavior flow, state machines, data model and API surface, with flags for where a human should look. Works on uncommitted work, a commit or range, a PR/CL, or a pasted diff, in any repo and any VCS, with no setup, index or repository map. Use whenever the user asks to review, understand, visualize, explain or summarize a change, diff, commit, branch, PR or CL as a diagram or picture, says things like "show me what changed", "what does this change do to the system", "review my changes", "diagram this diff", "변경사항 리뷰", "변경 다이어그램", or invokes /kkweon-review-changes. Run only when asked. Not a line-by-line bug hunt.
 ---
 
 # Review changes as a diagram
@@ -12,7 +12,7 @@ Two rules shape everything below:
 - **Work from the change, at review time.** Never build, store or depend on an index or map of the repository. A stored map goes stale, and some repositories are too large to read at all. Start from the diff and read outward only as far as the picture needs.
 - **Draw only what you can point to.** A box or arrow is verified when you read the code that shows it. Anything you inferred (from a name, a test you did not trace, code in a dependency you did not open) is marked unverified, so the reviewer knows what to trust.
 
-This skill reads; it does not run the project's code or tests.
+This skill reads; it does not run the project's code or tests, not even to confirm a number. What only a run would settle is marked unconfirmed.
 
 ## Workflow
 
@@ -31,7 +31,7 @@ If you cannot get a diff, ask the user to paste one or name the change. If the d
 
 When the change is not what is checked out, read files at that revision (`git show <rev>:<path>`, `git grep <pattern> <rev>`), not from the working tree. Otherwise line numbers, and sometimes the code, are wrong.
 
-For a large change (roughly 1,000 changed lines or 30 files and up), list the changed files with line counts first, then read the diff file by file. Skip generated, vendored and lock files, and name what you skipped under `notChecked`.
+For a large change (roughly 1,000 changed lines or 30 files and up), list the changed files with line counts first, then read the diff file by file. Skip generated, vendored and lock files, and name what you skipped under `notChecked`. The exception is a generated copy where the behavior really lives (a sync mirror generated from async code): draw it as one node.
 
 Write one line describing the source, for example:
 
@@ -52,11 +52,17 @@ A lens is one way of looking at the change. Draw one to three, and only the ones
 | Lens (`kind`) | Draw it when | Nodes | Edges | Rows inside a node |
 | --- | --- | --- | --- | --- |
 | `structure` | parts were added, removed, split, merged, moved or rewired | components at the grain the team talks in: services, modules, classes, packages | depends on, calls, owns, moved to | usually none |
-| `flow` | behavior changed: ordering, branching, error handling, a new step | steps of a runtime path (a request, a job, a user action) | "then", labeled with the condition on branches | none |
+| `flow` | behavior changed: ordering, branching, error handling, a new step, a formula or threshold | steps of a runtime path (a request, a job, a user action) | "then", labeled with the condition on branches | usually none |
+| `state` | the states something can be in, or the moves between them, changed: a lifecycle, a protocol, a status field | states | transitions, labeled with what triggers them | none |
 | `data` | stored or exchanged data changed: tables, messages, config, file formats | entities | references | fields |
-| `api` | the surface others depend on changed: endpoints, exported functions, parameters, CLI flags, events | the surfaces, plus known consumers | consumer → surface | one per changed parameter, flag or signature |
+| `api` | the surface others depend on changed: endpoints, exported functions, parameters, CLI flags, events | the surfaces, plus known consumers | consumer → surface | one per changed parameter, flag, signature, or behavior a caller can observe |
 
 A pure rename or move usually needs only `structure`. A logic fix inside one function usually needs only `flow`. If no lens moves at all (formatting, comments, a version bump), say that in your reply and skip the page unless the user still wants one.
+
+Two kinds of change have no lens of their own:
+
+- **How a screen looks.** The page cannot show a rendering. Draw what was rewired (`structure`: components, classes, style rules) and, when the result depends on conditions such as breakpoints, a `flow` whose decisions are those conditions. Say in `notChecked` that the visual result was not rendered.
+- **A number or a formula.** Usually a `flow`: write the condition itself as the decision label (`Is n > log(max / multiplier)?`), and give one worked example in the note (an input, the result before, the result after).
 
 Tests, docs and changelogs are part of the change but rarely its subject. Fold touched tests into one node (a consumer in `api`, or a caller in `structure`) when showing them helps, and mention the rest in `summary`. Give docs their own `structure` lens only when reorganizing them is the point of the change.
 
@@ -67,16 +73,21 @@ This is the judgment the skill exists for. A good diagram here is one the review
 - **Name nodes by role.** `RetryPolicy`, not `retry.ts`, unless the file is the concept. Put the path in `sub` or `ref`.
 - **Aim for 5 to 15 nodes per lens.** Past about 20, fold related parts into one node (`payments/ (6 files)`) or make the lens a walkthrough. A diagram that shows everything explains nothing.
 - **Include unchanged neighbors only when they give the change meaning**: the direct callers of something modified, the thing a new part plugs into. One hop is usually enough. Do not draw the rest of the system. A node with no arrows is fine when it has no real relation worth drawing.
-- **Give every node, edge and row a status**: `added`, `modified`, `removed` or `unchanged`. Status follows behavior, not text: a surface whose code is untouched but which now behaves differently is `modified`, and so is something deprecated (say "deprecated, warns" in the row or note). A rename is `modified` with a note saying what it was. Something moved to another place is a `removed` node and an `added` node joined by an `added` "moved to" edge; when several small things move together, make them rows of one node on each side.
+- **Give every node, edge and row a status**: `added`, `modified`, `removed` or `unchanged`. Status follows behavior, not text: a surface whose code is untouched but which now behaves differently is `modified`, and so is something deprecated (say "deprecated, warns" in the row or note). A change that keeps the results and only changes the cost is `modified`, with "same result, cheaper" in the note. A rename is `modified` with a note saying what it was. Something moved to another place is a `removed` node and an `added` node joined by an `added` "moved to" edge; when several small things move together, make them rows of one node on each side.
 - **Give every changed node a `ref` and a `note`.** `ref` is `path:line` in the after-state (for removed parts, the line in the before-state). If a change lives in two places, put the main one in `ref` and the other in the note. `note` is one sentence on what changed and why it matters, in terms of behavior, not syntax. Unchanged nodes need neither.
-- **Keep text short**: about 32 characters for a label, 40 for `sub` or a row, 22 for an edge label. Longer text is cut off in the picture (the full text still shows in the table).
+- **Show a changed value as a row**: `margin: 20px → 10px`, status `modified`. Rows work in any lens.
+- **Keep text short**: about 32 characters for a label, 40 for `sub` or a row, 22 for an edge label. Longer text is cut off in the picture (the full text still shows in the table). Backticks around code show as code in the tables and are dropped in the picture.
 
-Drawing a `flow`: write decisions as questions (`Is code an integer?`) with `yes` / `no` on the outgoing edges, and outcomes (return, throw, respond) as their own nodes. When a step is inserted, its edges are `added` and the old direct edge is `removed`. When two entry points share most of a path, draw one flow that branches rather than two lenses.
+Drawing a `flow`: write decisions as questions (`Is code an integer?`) with `yes` / `no` on the outgoing edges, and outcomes (return, throw, respond) as their own nodes. When a step is inserted, its edges are `added` and the old direct edge is `removed`. When two entry points share most of a path, draw one flow that branches rather than two lenses. Paths that share little stay separate: a lens may hold several unconnected flows, so do not invent a root node to join them. The same goes for independent conditions (two media queries, two feature flags): give each its own small tree instead of chaining them, because a chain says one is checked only after the other.
+
+When several actors take part (two tasks, a client and a server), the page has no lanes. Name the actor in `sub`, and draw a hand-off as an edge labeled with the signal (`wakes`, `sends`). Say what runs under a lock or can be cancelled in `sub` too.
+
+Drawing a `state` lens: one node per state, each edge labeled with its trigger. For a move that exists from every state, draw one stand-in node (`Any state`) rather than an edge from each; the same works in a `flow` for a handler any step can reach (`Any step raises`). Two edges between the same pair of nodes are fine and are drawn apart. Put start and end states in `sub`. When two machines share state names, put the machine in the label (`ERROR (client)`).
 
 ### 5. Choose the view for each lens
 
 - `overlay` (default): one picture of the after-state, with removed parts kept as dashed ghosts. Best for most changes.
-- `before-after`: two pictures. Use it when the shape itself was reorganized (parts split or merged, most edges rewired) and an overlay would be a tangle.
+- `before-after`: two pictures. Use it when the shape itself was reorganized (parts split or merged, most edges rewired, a path wrapped in a new guard) and an overlay would be mostly ghost edges. A modified node or edge shows one wording in both pictures; when the old wording differs, give it `was` and the Before picture uses that. In the other views a node's `was` appears in the table as "Before: …", which is the place for an old condition or an old name.
 - `walkthrough`: the overlay plus `steps` the reader clicks through, each lighting up a few nodes. Use it when the lens still has more than about 20 nodes after folding, or the change is really several independent stories. Three to seven steps.
 
 ### 6. Flag where to look
@@ -90,7 +101,7 @@ Add up to about seven `flags`: places a human should actually read, each with th
 - a change on a path where mistakes are costly: money, auth, deletion, concurrency
 - one modified node hiding many unrelated hunks
 
-Flags are pointers, not a defect list. Do not go looking for bugs, style problems or typos. But if reading the change turns up a concrete behavior the author may not have intended, flag it, say what you read, and say it is unconfirmed. A flag usually sits on a node (`lens` is that lens's `id`, `node` the node's `id`); leave both out for a flag about something not drawn.
+Flags are pointers, not a defect list. Do not go looking for bugs, style problems or typos. But if reading the change turns up a concrete behavior the author may not have intended, flag it, say what you read, and say it is unconfirmed. A flag usually sits on a node (`lens` is that lens's `id`, `node` the node's `id`); leave both out for a flag about something not drawn. A flag's `ref` points into the after-state; for code that was removed, put the flag on the removed node, and its ref stays plain text.
 
 If nothing stands out, leave `flags` empty and say so. Do not invent flags to fill the list.
 
@@ -112,7 +123,7 @@ It checks the data, fills the template, writes the page and prints its path. Wit
 2. In the copy, replace the one line `{"_placeholder": true}` with your JSON, using an exact-text edit rather than `sed` or a regex (the JSON contains characters those mangle). Inside JSON strings, write `<\/script` instead of `</script`.
 3. Check the JSON yourself: it parses, node ids are unique within a lens, every edge and step names nodes that exist, every flag's `lens` and `node` exist, every status is one of the four.
 
-The page goes outside the repository so it never shows up in the change being reviewed. If you can open it in a browser tool, confirm there is no red "Data problems" box and the diagrams read well.
+The page goes outside the repository so it never shows up in the change being reviewed. If you can open it in a browser tool, confirm there is no red "Data problems" box and the diagrams read well. A browser tool that refuses `file://` can be given the page's folder through a static server on `127.0.0.1`; stop the server afterwards.
 
 ### 8. Hand it over
 
@@ -192,13 +203,14 @@ Open the page for the user if the environment allows (`start`, `open` or `xdg-op
 | `summary` | Two to four sentences, each a plain statement of what the change does. |
 | `flags[]` | `text` (what to read and why) and `ref`; optional `lens` (a lens `id`) and `node` (a node `id` in it). |
 | `lenses[].id` | A short unique name. Flags refer to it. |
-| `lenses[].kind` | `structure`, `flow`, `data` or `api`. |
+| `lenses[].kind` | `structure`, `flow`, `state`, `data` or `api`. |
 | `lenses[].title`, `takeaway` | The heading, and the one sentence a reader should leave this lens with. |
 | `lenses[].view` | `overlay` (default), `before-after` or `walkthrough`. |
 | `lenses[].direction` | Optional hint: `LR` or `TB`. The page picks whichever fits; set `TB` when you want tall nodes stacked. |
-| `nodes[]` | `id`, `label`, `status`; optional `sub`, `note`, `ref`, `rows`, `verified`. |
+| `nodes[]` | `id`, `label`, `status`; optional `sub`, `note`, `ref`, `rows`, `verified`, `was`. |
+| `nodes[].was` | For `before-after`: the old wording, `{"label": …, "sub": …}` (either may be left out) or just the old label as text. |
 | `nodes[].rows[]` | Lines listed inside the node: `text`, and `status` (`unchanged` when left out). |
-| `edges[]` | `from`, `to`, `status`; optional `label`, `note`, `ref`, `verified`. |
+| `edges[]` | `from`, `to`, `status`; optional `label`, `note`, `ref`, `verified`, `was` (the old label, for `before-after`). |
 | `lenses[].steps[]` | For `walkthrough`: `title`, `text`, `nodes` (ids to light up), optional `edges` (`"from->to"`). |
 | `notChecked` | What you skipped or could not confirm, including that nothing was run. |
 

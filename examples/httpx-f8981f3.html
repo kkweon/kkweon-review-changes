@@ -92,6 +92,7 @@ tr[data-id]{cursor:pointer}
 .rowlist{margin:4px 0 0;padding:0;list-style:none;font:12.5px/1.5 var(--mono);color:var(--ink2)}
 .rowlist b{color:var(--c-line)}
 .muted{color:var(--ink3)}
+code{font:.92em var(--mono);background:var(--code-bg,rgba(127,127,127,.16));border-radius:4px;padding:1px 4px}
 details{margin-top:12px}
 summary{cursor:pointer;font-size:13px;color:var(--ink2)}
 .problems{border-color:var(--rem-line)}
@@ -147,6 +148,15 @@ ul.plain{margin:8px 0 0;padding-left:20px}
     });
   }
   function n1(v) { return Math.round(v * 10) / 10; }
+  function rich(text) {
+    var str = String(text), parts = str.split('`'), frag = document.createDocumentFragment();
+    if (parts.length < 3 || parts.length % 2 === 0) { frag.appendChild(document.createTextNode(str)); return frag; }
+    parts.forEach(function (part, i) {
+      if (part) frag.appendChild(i % 2 ? h('code', {text: part}) : document.createTextNode(part));
+    });
+    return frag;
+  }
+  function bare(text) { return String(text).replace(/`/g, ''); }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function stat(v, where) {
     if (v === undefined || v === null) return 'unchanged';
@@ -186,12 +196,12 @@ ul.plain{margin:8px 0 0;padding-left:20px}
   var PADX = 14, MAXW = 300, MINW = 104;
   function sizeNode(n) {
     var inner = MAXW - 2 * PADX;
-    n._label = fit(String(n.label || n.id), 14, 600, inner);
-    n._sub = n.sub ? fit(String(n.sub), 12, 400, inner) : '';
+    n._label = fit(bare(n.label || n.id), 14, 600, inner);
+    n._sub = n.sub ? fit(bare(n.sub), 12, 400, inner) : '';
     var w = tw(n._label, 14, 600);
     if (n._sub) w = Math.max(w, tw(n._sub, 12, 400));
     n._rows.forEach(function (r) {
-      r.short = fit(r.text, 12, 400, inner - 16);
+      r.short = fit(bare(r.text), 12, 400, inner - 16);
       w = Math.max(w, tw(r.short, 12, 400) + 16);
     });
     n.w = Math.ceil(Math.max(MINW, w + 2 * PADX));
@@ -201,7 +211,7 @@ ul.plain{margin:8px 0 0;padding-left:20px}
   function layout(nodes, edges, dir) {
     var LR = dir !== 'TB';
     var maxLab = edges.reduce(function (a, e) {
-      return e.label ? Math.max(a, tw(fit(String(e.label), 11.5, 400, 150), 11.5, 400)) : a;
+      return e.label ? Math.max(a, tw(fit(bare(e.label), 11.5, 400, 150), 11.5, 400)) : a;
     }, 0);
     var GAP_R = LR ? Math.max(76, Math.min(180, maxLab + 44)) : 58, GAP_B = LR ? 22 : 34, M = 20;
     var linked = {};
@@ -396,6 +406,22 @@ ul.plain{margin:8px 0 0;padding-left:20px}
       if (x.rev) pts.reverse();
       x.e._pts = pts;
     });
+    var twins = {};
+    L.forEach(function (x) {
+      if (x.chain.length !== 2) return;
+      var key = x.a + '\u0000' + x.b;
+      (twins[key] = twins[key] || []).push(x);
+    });
+    Object.keys(twins).forEach(function (key) {
+      var set = twins[key], m = set.length;
+      if (m < 2) return;
+      set.sort(function (p, q) { return p.o - q.o; });
+      set.forEach(function (x, k) {
+        var p = x.e._pts, a = p[0], b = p[p.length - 1], bow = (k - (m - 1) / 2) * 36;
+        var mid = LR ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + bow] : [(a[0] + b[0]) / 2 + bow, (a[1] + b[1]) / 2];
+        x.e._pts = [a, mid, b];
+      });
+    });
 
     if (iso.length) {
       var wrap = Math.max(W, 760), px = M, py = H ? H : M, rowH = 0;
@@ -435,11 +461,18 @@ ul.plain{margin:8px 0 0;padding-left:20px}
 
   function drawGraph(lens, which, onPick) {
     var keepN = function (n) { return which === 'before' ? n.status !== 'added' : which === 'after' ? n.status !== 'removed' : true; };
-    var nodes = lens._nodes.filter(keepN).map(function (n) { return Object.assign({}, n); });
+    var old = function (c) {
+      if (which !== 'before' || c.was === undefined || c.was === null) return c;
+      var was = typeof c.was === 'object' ? c.was : {label: c.was};
+      if (was.label !== undefined) c.label = was.label;
+      if (was.sub !== undefined) c.sub = was.sub;
+      return c;
+    };
+    var nodes = lens._nodes.filter(keepN).map(function (n) { return old(Object.assign({}, n)); });
     var has = {};
     nodes.forEach(function (n) { has[n.id] = true; sizeNode(n); });
     var edges = lens._edges.filter(function (e) { return keepN(e) && has[e.from] && has[e.to]; })
-      .map(function (e) { return Object.assign({}, e); });
+      .map(function (e) { return old(Object.assign({}, e)); });
     var FIT = 1090, hint = lens.direction === 'TB' ? 'TB' : 'LR', other = hint === 'TB' ? 'LR' : 'TB';
     var box = layout(nodes, edges, hint);
     if (box.W > FIT) {
@@ -461,7 +494,7 @@ ul.plain{margin:8px 0 0;padding-left:20px}
       var tip = e.from + ' → ' + e.to + (e.label ? ': ' + e.label : '') + ' (' + WORD[e.status].toLowerCase() + (e.verified === false ? ', unverified' : '') + ')';
       g.appendChild(s('title', {text: tip}));
       if (e.label) {
-        var text = fit(String(e.label), 11.5, 400, 150), lw = tw(text, 11.5, 400) + 8;
+        var text = fit(bare(e.label), 11.5, 400, 150), lw = tw(text, 11.5, 400) + 8;
         var segs = [], mid = Math.floor(e._pts.length / 2), k;
         for (k = 1; k < e._pts.length; k++) segs.push(k);
         segs.sort(function (a, b) { return Math.abs(a - mid) - Math.abs(b - mid); });
@@ -471,12 +504,15 @@ ul.plain{margin:8px 0 0;padding-left:20px}
             var c = curvePoint(e._pts[k2 - 1], e._pts[k2], t, box.LR);
             var b = [c[0] - lw / 2, c[1] - 9, c[0] + lw / 2, c[1] + 7];
             if (!first) first = {c: c, b: b};
-            var clash = taken.some(function (o) { return b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]; });
+            var clash = b[0] < 2 || b[2] > box.W - 2 || b[1] < 2 || b[3] > box.H - 2 ||
+              taken.some(function (o) { return b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]; });
             if (!clash) spot = {c: c, b: b};
             return !clash;
           });
         });
         spot = spot || first;
+        var nudge = Math.max(2 - spot.b[0], 0) + Math.min(box.W - 2 - spot.b[2], 0);
+        if (nudge && lw < box.W - 4) spot = {c: [spot.c[0] + nudge, spot.c[1]], b: [spot.b[0] + nudge, spot.b[1], spot.b[2] + nudge, spot.b[3]]};
         taken.push(spot.b);
         g.appendChild(s('text', {class: 'el', x: n1(spot.c[0]), y: n1(spot.c[1] + 4), text: text}));
       }
@@ -586,7 +622,7 @@ ul.plain{margin:8px 0 0;padding-left:20px}
   root.appendChild(h('h1', {text: data.title || 'Change review'}));
   if (data.source) root.appendChild(h('p', {class: 'source', text: String(data.source)}));
   if (arr(data.summary).length) {
-    root.appendChild(h('ul', {class: 'summary'}, arr(data.summary).map(function (t) { return h('li', {text: String(t)}); })));
+    root.appendChild(h('ul', {class: 'summary'}, arr(data.summary).map(function (t) { return h('li', {}, [rich(t)]); })));
   }
   root.appendChild(h('ul', {class: 'legend', 'aria-label': 'Legend'}, [
     h('li', {}, [h('span', {class: 'chip s-added'}), '+ Added']),
@@ -604,7 +640,10 @@ ul.plain{margin:8px 0 0;padding-left:20px}
   if (flags.length) {
     var ol = h('ol');
     flags.forEach(function (f, i) {
-      var where = h('div', {class: 'where'}, [refEl(f.ref)]);
+      var gone = !!f.node && lenses.some(function (ln) {
+        return (!f.lens || f.lens === ln.id) && ln._nodes.some(function (n) { return n.id === f.node && n.status === 'removed'; });
+      });
+      var where = h('div', {class: 'where'}, [refEl(f.ref, gone)]);
       if (f.node) {
         var btn = h('button', {type: 'button', class: 'jump', text: 'Show in diagram'});
         btn.addEventListener('click', function () {
@@ -615,7 +654,7 @@ ul.plain{margin:8px 0 0;padding-left:20px}
         });
         where.appendChild(btn);
       }
-      ol.appendChild(h('li', {}, [h('span', {class: 'num', text: String(i + 1)}), h('div', {text: String(f.text || '')}), where]));
+      ol.appendChild(h('li', {}, [h('span', {class: 'num', text: String(i + 1)}), h('div', {}, [rich(f.text || '')]), where]));
     });
     root.appendChild(h('section', {class: 'panel look'}, [h('h2', {text: 'Where to look'}), ol]));
   }
@@ -624,7 +663,7 @@ ul.plain{margin:8px 0 0;padding-left:20px}
     var sec = h('section', {class: 'panel lens', id: 'lens-' + ln.id});
     if (ln.kind) sec.appendChild(h('p', {class: 'kind', text: String(ln.kind) + ' lens'}));
     sec.appendChild(h('h2', {text: ln.title || ln.kind || ln.id}));
-    if (ln.takeaway) sec.appendChild(h('p', {class: 'takeaway', text: String(ln.takeaway)}));
+    if (ln.takeaway) sec.appendChild(h('p', {class: 'takeaway'}, [rich(ln.takeaway)]));
 
     function pick(id, scroll) {
       sec.querySelectorAll('.sel').forEach(function (e) { e.classList.remove('sel'); });
@@ -686,15 +725,19 @@ ul.plain{margin:8px 0 0;padding-left:20px}
     var rows = ln._nodes.slice().sort(function (a, b) { return ORDER[a.status] - ORDER[b.status]; });
     var tbody = h('tbody');
     rows.forEach(function (n) {
-      var what = h('td', {}, [n.note ? String(n.note) : h('span', {class: 'muted', text: n.status === 'unchanged' ? 'Context only, not changed.' : ''})]);
+      var what = h('td', {}, [n.note ? rich(n.note) : h('span', {class: 'muted', text: n.status === 'unchanged' ? 'Context only, not changed.' : ''})]);
       var changed = n._rows.filter(function (r) { return r.status !== 'unchanged'; });
       if (changed.length) {
         what.appendChild(h('ul', {class: 'rowlist'}, changed.map(function (r) {
-          return h('li', {}, [h('b', {class: 's-' + r.status, text: GLYPH[r.status] + ' '}), r.text]);
+          return h('li', {}, [h('b', {class: 's-' + r.status, text: GLYPH[r.status] + ' '}), bare(r.text)]);
         })));
       }
-      var name = h('td', {}, [h('strong', {text: String(n.label || n.id)})]);
-      if (n.sub) name.appendChild(h('div', {class: 'muted', text: String(n.sub)}));
+      var name = h('td', {}, [h('strong', {text: bare(n.label || n.id)})]);
+      if (n.sub) name.appendChild(h('div', {class: 'muted', text: bare(n.sub)}));
+      if (n.was !== undefined && n.was !== null) {
+        var was = typeof n.was === 'object' ? [n.was.label, n.was.sub].filter(Boolean).join(' · ') : String(n.was);
+        if (was) name.appendChild(h('div', {class: 'muted', text: 'Before: ' + bare(was)}));
+      }
       if (n._flags.length) name.appendChild(h('span', {class: 'num', style: 'margin-left:6px', text: n._flags.join(',')}));
       var tr = h('tr', {'data-id': n.id}, [
         h('td', {}, [pill(n.status, n.verified === false ? ' ?' : '')]), name, what, h('td', {}, [refEl(n.ref, n.status === 'removed')])
@@ -710,13 +753,13 @@ ul.plain{margin:8px 0 0;padding-left:20px}
     var all2 = arr(ln.edges).length;
     if (all2) {
       var names = {};
-      ln._nodes.forEach(function (n) { names[n.id] = String(n.label || n.id); });
+      ln._nodes.forEach(function (n) { names[n.id] = bare(n.label || n.id); });
       var eb = h('tbody');
       ln._edges.slice().sort(function (a, b) { return ORDER[a.status] - ORDER[b.status]; }).forEach(function (e) {
         eb.appendChild(h('tr', {}, [
           h('td', {}, [pill(e.status, e.verified === false ? ' ?' : '')]),
           h('td', {text: names[e.from] + ' → ' + names[e.to]}),
-          h('td', {text: [e.label, e.note].filter(Boolean).join(' — ')}),
+          h('td', {}, [rich([e.label, e.note].filter(Boolean).join(' — '))]),
           h('td', {}, [refEl(e.ref, e.status === 'removed')])
         ]));
       });
@@ -730,7 +773,7 @@ ul.plain{margin:8px 0 0;padding-left:20px}
 
   if (arr(data.notChecked).length) {
     root.appendChild(h('section', {class: 'panel'}, [h('h2', {text: 'Not checked'}),
-      h('ul', {class: 'plain'}, arr(data.notChecked).map(function (t) { return h('li', {text: String(t)}); }))]));
+      h('ul', {class: 'plain'}, arr(data.notChecked).map(function (t) { return h('li', {}, [rich(t)]); }))]));
   }
   if (problems.length) {
     problemSlot.appendChild(h('section', {class: 'panel problems', id: 'data-problems'}, [h('h2', {text: 'Data problems'}),

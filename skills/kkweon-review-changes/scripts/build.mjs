@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const PLACEHOLDER = '{"_placeholder": true}';
 const STATUSES = ['added', 'modified', 'removed', 'unchanged'];
-const KINDS = ['structure', 'flow', 'data', 'api'];
+const KINDS = ['structure', 'flow', 'state', 'data', 'api'];
 const VIEWS = ['overlay', 'before-after', 'walkthrough'];
 const LIMIT = { label: 34, sub: 42, row: 42, edge: 24 };
 
@@ -86,7 +86,9 @@ list(data.lenses).forEach((lens, i) => {
     });
   });
   if (lens.view === 'walkthrough' && !list(lens.steps).length) errors.push(`Lens "${name}" is a walkthrough but has no "steps".`);
-  if (ids.size > 20 && !list(lens.steps).length) warnings.push(`Lens "${name}" has ${ids.size} nodes. Fold related parts into one node, or make it a walkthrough.`);
+  const count = (skip) => list(lens.nodes).filter((n) => n.status !== skip).length;
+  const shown = lens.view === 'before-after' ? Math.max(count('added'), count('removed')) : ids.size;
+  if (shown > 20 && !list(lens.steps).length) warnings.push(`Lens "${name}" shows ${shown} nodes in one picture. Fold related parts into one node, or make it a walkthrough.`);
 });
 
 list(data.flags).forEach((f, i) => {

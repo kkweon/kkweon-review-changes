@@ -4,7 +4,7 @@ An agent skill that turns a code change into an abstract diagram, so you can see
 
 - Works on uncommitted work, a commit or range, a PR/CL, or a pasted diff.
 - Works in any repository and any version control system. Nothing to set up, nothing indexed, nothing stored.
-- The agent picks one to three lenses the change actually moves: structure, behavior flow, data model, API surface.
+- The agent picks one to three lenses the change actually moves: structure, behavior flow, state machine, data model, API surface.
 - Output is one self-contained HTML file (inline SVG, no libraries, no network) with a text table under every diagram.
 - It marks where a human should look. It is not a line-by-line bug hunt.
 
